@@ -197,7 +197,7 @@ async function resolve() {
     msg.textContent = '';
     saveHist(d.title, url);
     const fmts = (d.formats || []).map(f => {
-      const dl = f.format_id === 'direct'
+      const dl = f.direct_url
         ? ('/api/download?url=' + encodeURIComponent(url) + '&format_id=direct&file=' + encodeURIComponent(f.direct_url) + '&title=' + encodeURIComponent(d.title))
         : ('/api/download?url=' + encodeURIComponent(url) + '&format_id=' + encodeURIComponent(f.format_id) + '&title=' + encodeURIComponent(d.title));
       const size = f.filesize ? ' — ' + (f.size_approx ? 'حدود ' : '') + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : ' — حجم نامشخص';
@@ -231,11 +231,14 @@ def is_direct_media(url):
     return url.split("?", 1)[0].lower().endswith(DIRECT_EXTS)
 
 
-def head_size(url):
+def head_size(url, referer=None, timeout=10):
     """حجم فایل مستقیم را با HEAD می‌خواند؛ اگر نشد None."""
     try:
-        req = urllib.request.Request(url, headers=UA, method="HEAD")
-        with urllib.request.urlopen(req, timeout=10) as r:
+        headers = dict(UA)
+        if referer:
+            headers["Referer"] = referer
+        req = urllib.request.Request(url, headers=headers, method="HEAD")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             n = r.headers.get("Content-Length")
             return int(n) if n else None
     except Exception:
@@ -301,7 +304,15 @@ def pick_formats(info):
     video_only.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
     audio_only.sort(key=lambda f: (f.get("abr") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
     chosen = (combined + video_only)[:6] + audio_only[:2]
-    return [fmt_label(f, info.get("duration")) for f in chosen[:MAX_FORMATS]]
+    out = []
+    for f in chosen[:MAX_FORMATS]:
+        d = fmt_label(f, info.get("duration"))
+        if not d.get("filesize") and f.get("url"):
+            s = head_size(f["url"], referer=info.get("webpage_url"), timeout=5)
+            if s:
+                d["filesize"] = s
+        out.append(d)
+    return out
 
 
 def fmt_label(f, duration=None):
