@@ -32,37 +32,66 @@ INDEX_HTML = '''<!DOCTYPE html>
 <title>JOAD</title>
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; font-family: Tahoma, sans-serif; background: #0f172a; color: #f1f5f9; min-height: 100vh; }
+  body { margin: 0; font-family: Tahoma, sans-serif; background: #eef0e9; color: #0e0f11; min-height: 100vh; }
   .wrap { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
-  h1 { text-align: center; font-size: 26px; margin: 8px 0 4px; }
-  p.sub { text-align: center; color: #94a3b8; margin: 0 0 24px; font-size: 14px; }
-  .box { display: flex; gap: 8px; }
-  input { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f1f5f9; font-size: 15px; direction: ltr; }
-  button { padding: 12px 20px; border: 0; border-radius: 10px; background: #22c55e; color: #052e16; font-weight: bold; font-size: 15px; cursor: pointer; }
+  h1 { text-align: right; font-size: 30px; margin: 8px 0 4px; }
+  p.sub { text-align: right; color: #5b6156; margin: 0 0 24px; font-size: 14px; }
+  .box { display: flex; gap: 8px; flex-wrap: wrap; }
+  input { flex: 1; min-width: 200px; padding: 12px; border-radius: 10px; border: 1px solid #d5d8cc; background: #ffffff; color: #0e0f11; font-size: 15px; direction: ltr; }
+  button { padding: 12px 20px; border: 1px solid #d8d8cf; border-radius: 10px; background: #F2F2ED; color: #0e0f11; font-weight: bold; font-size: 15px; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  .msg { margin-top: 14px; color: #fca5a5; font-size: 14px; min-height: 20px; }
-  .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; margin-top: 14px; }
+  button.ghost { background: #ffffff; }
+  .msg { margin-top: 14px; color: #b91c1c; font-size: 14px; min-height: 20px; }
+  .card { background: #ffffff; border: 1px solid #d5d8cc; border-radius: 12px; padding: 14px; margin-top: 14px; }
   .card img { width: 100%; border-radius: 8px; display: block; }
   .card h2 { font-size: 16px; margin: 10px 0; }
-  .fmt { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #334155; }
+  .fmt { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #eef0e9; }
   .fmt span { font-size: 14px; }
-  .fmt a { background: #22c55e; color: #052e16; text-decoration: none; font-weight: bold; padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+  .fmt a { background: #F2F2ED; color: #0e0f11; border: 1px solid #d8d8cf; text-decoration: none; font-weight: bold; padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+  .chip { background: #ffffff; border: 1px solid #d5d8cc; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: #3f443b; }
+  .how { background: #ffffff; border: 1px solid #d5d8cc; border-radius: 12px; padding: 14px; margin-top: 18px; }
+  .how h3 { font-size: 15px; margin: 0 0 8px; }
+  .how ol { margin: 0; padding-right: 20px; font-size: 14px; color: #3f443b; }
+  .how li { margin: 4px 0; }
   .hist { margin-top: 28px; }
-  .hist h3 { font-size: 15px; color: #94a3b8; }
-  .hist-item { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1e293b; font-size: 13px; color: #cbd5e1; }
-  .hist-item button { background: none; color: #f87171; padding: 0 6px; font-size: 13px; }
+  .hist h3 { font-size: 15px; color: #5b6156; }
+  .hist-item { display: flex; justify-content: space-between; background: #ffffff; border: 1px solid #d5d8cc; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; color: #3f443b; }
+  .hist-item button { background: none; border: 0; color: #b91c1c; padding: 0 6px; font-size: 13px; cursor: pointer; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>JOAD</h1>
-  <p class="sub">Jack of All Downloads — لینک هر صفحه‌ای که ویدیو، فیلم یا عکس داره رو بذار؛ از یوتیوب و اینستاگرام تا هر سایت دیگه‌ای</p>
+  <h1>دانلودر ویدیو</h1>
+  <p class="sub">لینک هر صفحه‌ای که ویدیو، فیلم یا عکس داره رو بذار؛ از یوتیوب و اینستاگرام تا هر سایت دیگه‌ای</p>
   <div class="box">
     <input id="url" type="url" placeholder="https://...">
-    <button id="go" onclick="resolve()">دانلود</button>
+    <button id="go" onclick="resolve()">دریافت لینک دانلود</button>
+    <button class="ghost" onclick="pasteLink()">چسباندن از حافظه موقت</button>
   </div>
   <div class="msg" id="msg"></div>
   <div id="result"></div>
+  <div class="chips">
+    <span class="chip">یوتیوب</span>
+    <span class="chip">اینستاگرام</span>
+    <span class="chip">تیک‌تاک</span>
+    <span class="chip">آپارات</span>
+    <span class="chip">توییتر</span>
+    <span class="chip">فیسبوک</span>
+    <span class="chip">ویمیو</span>
+    <span class="chip">دیلی‌موشن</span>
+    <span class="chip">ساندکلاود</span>
+    <span class="chip">پینترست</span>
+    <span class="chip">+ صدها سایت دیگر با موتور yt-dlp</span>
+  </div>
+  <div class="how">
+    <h3>این دانلودر چطور کار می‌کند؟</h3>
+    <ol>
+      <li>لینک صفحه‌ای که ویدیو، فیلم یا عکس دارد را وارد کنید.</li>
+      <li>روی «دریافت لینک دانلود» بزنید.</li>
+      <li>کیفیت موردنظرتان را انتخاب کنید و دانلود کنید.</li>
+    </ol>
+  </div>
   <div class="hist">
     <h3>تاریخچه</h3>
     <div id="hist"></div>
@@ -81,9 +110,17 @@ function delHist(i) { hist.splice(i, 1); try { localStorage.setItem('dl-hist', J
 function renderHist() {
   document.getElementById('hist').innerHTML = hist.map((h, i) =>
     '<div class="hist-item"><span>' + h.title + '</span><span>' + h.at + ' <button onclick="delHist(' + i + ')">حذف</button></span></div>'
-  ).join('') || '<div style="color:#64748b;font-size:13px">هنوز چیزی دانلود نکرده‌اید</div>';
+  ).join('') || '<div style="color:#5b6156;font-size:13px">هنوز لینکی وارد نکرده‌اید...</div>';
 }
 renderHist();
+async function pasteLink() {
+  const msg = document.getElementById('msg');
+  try {
+    const t = await navigator.clipboard.readText();
+    if (t) { document.getElementById('url').value = t.trim(); msg.textContent = ''; }
+    else { msg.textContent = 'حافظه موقت خالی است'; }
+  } catch (e) { msg.textContent = 'دسترسی به حافظه موقت ممکن نیست؛ لینک را دستی بچسبانید'; }
+}
 async function resolve() {
   const url = document.getElementById('url').value.trim();
   const msg = document.getElementById('msg');
