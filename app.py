@@ -190,7 +190,7 @@ async function resolve() {
       const dl = f.format_id === 'direct'
         ? ('/api/download?url=' + encodeURIComponent(url) + '&format_id=direct&file=' + encodeURIComponent(f.direct_url) + '&title=' + encodeURIComponent(d.title))
         : ('/api/download?url=' + encodeURIComponent(url) + '&format_id=' + encodeURIComponent(f.format_id) + '&title=' + encodeURIComponent(d.title));
-      const size = f.filesize ? ' — ' + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : ' — حجم نامشخص';
+      const size = f.filesize ? ' — ' + (f.size_approx ? 'حدود ' : '') + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : ' — حجم نامشخص';
       return '<div class="fmt"><span>' + f.label + size + '</span><a href="' + dl + '" download>دانلود</a></div>';
     }).join('');
     result.innerHTML = '<div class="card"><button class="x" onclick="closeCard()" title="بستن">×</button>' + (d.thumbnail ? '<img src="' + d.thumbnail + '" onerror="this.remove()">' : '') + '<h2>' + d.title + '</h2>' + (fmts || '<p>فرمتی پیدا نشد</p>') + '</div>';
@@ -279,7 +279,7 @@ def pick_formats(info):
     for f in info.get("formats") or []:
         if not f.get("url") or f.get("ext") not in ("mp4", "webm", "mkv", "m4a", "mp3"):
             continue
-        key = (f.get("format_id"), f.get("height"))
+        key = (f.get("ext"), f.get("height"), f.get("fps"), f.get("abr"))
         if key in seen:
             continue
         seen.add(key)
@@ -291,12 +291,16 @@ def pick_formats(info):
     video_only.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
     audio_only.sort(key=lambda f: (f.get("abr") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
     chosen = (combined + video_only)[:6] + audio_only[:2]
-    return [fmt_label(f) for f in chosen[:MAX_FORMATS]]
+    return [fmt_label(f, info.get("duration")) for f in chosen[:MAX_FORMATS]]
 
 
-def fmt_label(f):
+def fmt_label(f, duration=None):
     ext = (f.get("ext") or "").upper()
     size = f.get("filesize") or f.get("filesize_approx")
+    approx = False
+    if not size and f.get("tbr") and duration:
+        size = int(f["tbr"] * 1000 * duration / 8)
+        approx = True
     if f.get("vcodec") == "none":
         abr = f.get("abr")
         label = "صدا " + ext + (f" {abr:.0f} کیلوبیت" if abr else "")
@@ -313,6 +317,7 @@ def fmt_label(f):
         "label": label,
         "height": f.get("height"),
         "filesize": size,
+        "size_approx": approx,
         "direct_url": f.get("url"),
     }
 
