@@ -58,11 +58,28 @@ INDEX_HTML = '''<!DOCTYPE html>
   .hist h3 { font-size: 15px; color: #5b6156; }
   .hist-item { display: flex; justify-content: space-between; background: #ffffff; border: 1px solid #d5d8cc; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; color: #3f443b; }
   .hist-item button { background: none; border: 0; color: #b91c1c; padding: 0 6px; font-size: 13px; cursor: pointer; }
+  .top { display: flex; justify-content: space-between; align-items: center; }
+  .top button { padding: 8px 12px; font-size: 13px; }
+  .card { position: relative; }
+  .card .x { position: absolute; top: 8px; left: 8px; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: #eef0e9; color: #0e0f11; border: 1px solid #d5d8cc; font-size: 16px; line-height: 1; }
+  body.dark { background: #0f172a; color: #f1f5f9; }
+  body.dark p.sub { color: #94a3b8; }
+  body.dark input { background: #1e293b; border-color: #334155; color: #f1f5f9; }
+  body.dark button.ghost { background: #1e293b; color: #f1f5f9; border-color: #334155; }
+  body.dark .card { background: #1e293b; border-color: #334155; }
+  body.dark .card .x { background: #0f172a; color: #f1f5f9; border-color: #334155; }
+  body.dark .fmt { border-top-color: #0f172a; }
+  body.dark .chip { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+  body.dark .how { background: #1e293b; border-color: #334155; }
+  body.dark .how ol { color: #cbd5e1; }
+  body.dark .hist h3 { color: #94a3b8; }
+  body.dark .hist-item { background: #1e293b; border-color: #334155; color: #cbd5e1; }
+  body.dark .msg { color: #fca5a5; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>دانلودر ویدیو</h1>
+  <div class="top"><h1>دانلودر ویدیو</h1><button class="ghost" id="themeBtn" onclick="toggleTheme()">حالت تیره</button></div>
   <p class="sub">لینک هر صفحه‌ای که ویدیو، فیلم یا عکس داره رو بذار؛ از یوتیوب و اینستاگرام تا هر سایت دیگه‌ای</p>
   <div class="box">
     <input id="url" type="url" placeholder="https://...">
@@ -113,6 +130,19 @@ function renderHist() {
   ).join('') || '<div style="color:#5b6156;font-size:13px">هنوز لینکی وارد نکرده‌اید...</div>';
 }
 renderHist();
+function applyTheme(dark) {
+  document.body.classList.toggle('dark', !!dark);
+  document.getElementById('themeBtn').textContent = dark ? 'حالت روشن' : 'حالت تیره';
+}
+let savedTheme = '';
+try { savedTheme = localStorage.getItem('dl-theme') || ''; } catch (e) { savedTheme = ''; }
+applyTheme(savedTheme === 'dark');
+function toggleTheme() {
+  const dark = !document.body.classList.contains('dark');
+  applyTheme(dark);
+  try { localStorage.setItem('dl-theme', dark ? 'dark' : 'light'); } catch (e) {}
+}
+function closeCard() { document.getElementById('result').innerHTML = ''; }
 async function pasteLink() {
   const msg = document.getElementById('msg');
   try {
@@ -139,10 +169,10 @@ async function resolve() {
       const dl = f.format_id === 'direct'
         ? ('/api/download?url=' + encodeURIComponent(url) + '&format_id=direct&file=' + encodeURIComponent(f.direct_url) + '&title=' + encodeURIComponent(d.title))
         : ('/api/download?url=' + encodeURIComponent(url) + '&format_id=' + encodeURIComponent(f.format_id) + '&title=' + encodeURIComponent(d.title));
-      const size = f.filesize ? ' — ' + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : '';
+      const size = f.filesize ? ' — ' + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : ' — حجم نامشخص';
       return '<div class="fmt"><span>' + f.label + size + '</span><a href="' + dl + '" download>دانلود</a></div>';
     }).join('');
-    result.innerHTML = '<div class="card">' + (d.thumbnail ? '<img src="' + d.thumbnail + '" onerror="this.remove()">' : '') + '<h2>' + d.title + '</h2>' + (fmts || '<p>فرمتی پیدا نشد</p>') + '</div>';
+    result.innerHTML = '<div class="card"><button class="x" onclick="closeCard()" title="بستن">×</button>' + (d.thumbnail ? '<img src="' + d.thumbnail + '" onerror="this.remove()">' : '') + '<h2>' + d.title + '</h2>' + (fmts || '<p>فرمتی پیدا نشد</p>') + '</div>';
   } catch (e) {
     msg.textContent = 'خطا در ارتباط با سرور';
   } finally {
@@ -170,6 +200,17 @@ def is_direct_media(url):
     return url.split("?", 1)[0].lower().endswith(DIRECT_EXTS)
 
 
+def head_size(url):
+    """حجم فایل مستقیم را با HEAD می‌خواند؛ اگر نشد None."""
+    try:
+        req = urllib.request.Request(url, headers=UA, method="HEAD")
+        with urllib.request.urlopen(req, timeout=10) as r:
+            n = r.headers.get("Content-Length")
+            return int(n) if n else None
+    except Exception:
+        return None
+
+
 def run_ytdlp_json(url):
     cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--dump-single-json", "--no-warnings", url]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
@@ -181,10 +222,10 @@ def run_ytdlp_json(url):
 
 
 def pick_formats(info):
-    """بهترین فرمت‌ها: اول ترکیب صدا+تصویر، بعد فقط تصویر."""
+    """بهترین فرمت‌ها: ویدیوی ترکیبی، فقط ویدیو، و صدا — با کیفیت و حجم."""
     out, seen = [], set()
     for f in info.get("formats") or []:
-        if not f.get("url") or f.get("ext") not in ("mp4", "webm", "mkv", "m4a"):
+        if not f.get("url") or f.get("ext") not in ("mp4", "webm", "mkv", "m4a", "mp3"):
             continue
         key = (f.get("format_id"), f.get("height"))
         if key in seen:
@@ -193,21 +234,35 @@ def pick_formats(info):
         out.append(f)
     combined = [f for f in out if f.get("vcodec") != "none" and f.get("acodec") != "none"]
     video_only = [f for f in out if f.get("vcodec") != "none" and f.get("acodec") == "none"]
-    combined.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or 0), reverse=True)
-    video_only.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or 0), reverse=True)
-    chosen = (combined + video_only)[:MAX_FORMATS]
-    return [
-        {
-            "format_id": f.get("format_id"),
-            "ext": f.get("ext"),
-            "label": f.get("format_note")
-            or (f"{f.get('height')}p" if f.get("height") else f.get("ext")),
-            "height": f.get("height"),
-            "filesize": f.get("filesize") or f.get("filesize_approx"),
-            "direct_url": f.get("url"),
-        }
-        for f in chosen
-    ]
+    audio_only = [f for f in out if f.get("vcodec") == "none" and f.get("acodec") != "none"]
+    combined.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
+    video_only.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
+    audio_only.sort(key=lambda f: (f.get("abr") or 0, f.get("filesize") or f.get("filesize_approx") or 0), reverse=True)
+    chosen = (combined + video_only)[:6] + audio_only[:2]
+    return [fmt_label(f) for f in chosen[:MAX_FORMATS]]
+
+
+def fmt_label(f):
+    ext = (f.get("ext") or "").upper()
+    size = f.get("filesize") or f.get("filesize_approx")
+    if f.get("vcodec") == "none":
+        abr = f.get("abr")
+        label = "صدا " + ext + (f" {abr:.0f} کیلوبیت" if abr else "")
+    else:
+        h = f.get("height")
+        fps = f.get("fps")
+        q = f"{h}p" if h else (f.get("format_note") or ext)
+        if fps and fps > 30:
+            q += f"{fps:.0f}"
+        label = f"ویدیو {ext} {q}"
+    return {
+        "format_id": f.get("format_id"),
+        "ext": f.get("ext"),
+        "label": label,
+        "height": f.get("height"),
+        "filesize": size,
+        "direct_url": f.get("url"),
+    }
 
 
 def scrape_page_media(url):
@@ -269,7 +324,7 @@ def resolve():
                 "formats": [{
                     "format_id": "direct", "ext": url.split("?", 1)[0].rsplit(".", 1)[-1],
                     "label": "فایل مستقیم", "height": None,
-                    "filesize": None, "direct_url": url,
+                    "filesize": head_size(url), "direct_url": url,
                 }],
             })
         try:
