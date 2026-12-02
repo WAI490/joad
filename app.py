@@ -337,6 +337,8 @@ def scrape_page_media(url):
         u = urljoin(url, u)
         if not u.startswith(("http://", "https://")):
             return
+        if label == "ویدیو از صفحه" and not u.split("?", 1)[0].lower().endswith((".mp4", ".webm", ".mov", ".mkv", ".m3u8")):
+            return
         if any(f["direct_url"] == u for f in found):
             return
         ext = u.split("?", 1)[0].rsplit(".", 1)[-1].lower() if "." in u.split("?", 1)[0].rsplit("/", 1)[-1] else ""
@@ -416,8 +418,12 @@ def proxy_file(target):
     ext = base.rsplit(".", 1)[-1].lower() if "." in os.path.basename(base) else "bin"
     path = os.path.join(TMP, f"{stem}.{ext}")
     req = urllib.request.Request(target, headers=UA)
-    with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
-        shutil.copyfileobj(r, f, length=1024 * 256)
+    with urllib.request.urlopen(req, timeout=300) as r:
+        ct = r.headers.get("Content-Type", "")
+        if ct.startswith("text/html"):
+            raise RuntimeError("سرور به‌جای فایل، صفحه وب برگرداند")
+        with open(path, "wb") as f:
+            shutil.copyfileobj(r, f, length=1024 * 256)
     return send_file(path, as_attachment=True, download_name=os.path.basename(path))
 
 
@@ -435,6 +441,14 @@ def download():
         try:
             return proxy_file(target)
         except Exception as e:
+            # لینک مستقیم (مثلاً امضادار) منقضی شده باشد: صفحه را دوباره بخوان و لینک تازه بگیر
+            try:
+                _, fresh = scrape_page_media(url)
+                videos = [f for f in fresh if f["label"] == "ویدیو از صفحه" and is_direct_media(f["direct_url"]) and f["direct_url"] != target]
+                if videos:
+                    return proxy_file(videos[0]["direct_url"])
+            except Exception:
+                pass
             return "دانلود نشد: " + str(e)[:200], 502
     if is_direct_media(url):
         try:
