@@ -24,6 +24,20 @@ app = Flask(__name__)
 TMP = os.path.join(tempfile.gettempdir(), "video-downloader")
 os.makedirs(TMP, exist_ok=True)
 
+# کوکی‌های یوتیوب (اختیاری): محتوای cookies.txt را در متغیر YTDLP_COOKIES بگذارید؛ هرگز در ریپو کامیت نمی‌شود
+COOKIES_PATH = os.path.join(tempfile.gettempdir(), "cookies.txt")
+_cookies = os.environ.get("YTDLP_COOKIES", "").strip()
+if _cookies:
+    try:
+        with open(COOKIES_PATH, "w", encoding="utf-8") as f:
+            f.write(_cookies)
+    except Exception:
+        pass
+HAS_COOKIES = os.path.exists(COOKIES_PATH)
+
+# پلاگین توکن یوتیوب (در داکر نصب می‌شود؛ اگر نباشد نادیده گرفته می‌شود)
+PLUGIN_DIR = "/app/yt-dlp-plugins" if os.path.isdir("/app/yt-dlp-plugins") else None
+
 INDEX_HTML = '''<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
@@ -211,14 +225,45 @@ def head_size(url):
         return None
 
 
+def is_youtube(url):
+    u = url.lower()
+    return "youtube.com" in u or "youtu.be" in u
+
+
+def ytdlp_attempts(url):
+    """دستورهای yt-dlp برای امتحان کردن، به ترتیب — برای یوتیوب چند راه را پشت سر هم می‌زند."""
+    base = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--socket-timeout", "30", "--no-warnings"]
+    if PLUGIN_DIR:
+        base += ["--plugin-dirs", PLUGIN_DIR]
+    if not is_youtube(url):
+        return [base]
+    attempts = [
+        base + ["--extractor-args", "youtube:player_skip=webpage"],
+        base + ["--extractor-args", "youtube:player_client=android_vr,web_embedded;player_skip=webpage"],
+    ]
+    if PLUGIN_DIR:
+        attempts.append(base + ["--extractor-args", "youtube:player_client=mweb,web;player_skip=webpage"])
+    if HAS_COOKIES:
+        attempts.append(base + ["--extractor-args", "youtube:player_skip=webpage", "--cookies", COOKIES_PATH])
+    return attempts[:4]
+
+
 def run_ytdlp_json(url):
-    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--dump-single-json", "--no-warnings", url]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
-    if r.returncode != 0:
+    last_err = "خطا در yt-dlp"
+    for i, args in enumerate(ytdlp_attempts(url)):
+        cmd = args + ["--dump-single-json", url]
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            last_err = "وقت استخراج تمام شد"
+            continue
+        if r.returncode == 0:
+            print(f"[yt-dlp] attempt {i + 1} ok", flush=True)
+            return json.loads(r.stdout)
         err = (r.stderr or r.stdout or "خطا در yt-dlp").strip()
-        last = err.splitlines()[-1][:300] if err else "خطا در yt-dlp"
-        raise RuntimeError(last)
-    return json.loads(r.stdout)
+        last_err = err.splitlines()[-1][:300] if err else "خطا در yt-dlp"
+        print(f"[yt-dlp] attempt {i + 1} failed: {last_err}", flush=True)
+    raise RuntimeError(last_err)
 
 
 def pick_formats(info):
@@ -339,6 +384,8 @@ def resolve():
                     "formats": formats,
                 })
         except Exception:
+            if is_youtube(url):
+                return jsonify({"ok": False, "error": "یوتیوب این سرور را ربات تشخیص داده و لینک یوتیوب فعلاً از اینجا باز نمی‌شود. این مشکل از سرور است نه از لینک؛ می‌توانید دوباره امتحان کنید یا ویدیو را روی دستگاه خودتان دانلود کنید."}), 200
             pass
         # سایت‌هایی که yt-dlp نمی‌شناسد: مستقیم از خود صفحه لینک دربیاور
         page_title, scraped = scrape_page_media(url)
@@ -389,11 +436,20 @@ def download():
             return "دانلود نشد: " + str(e)[:200], 502
     title = safe_name(request.args.get("title") or "video")
     out = os.path.join(TMP, f"{title}.%(ext)s")
-    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", fmt, "-o", out, "--no-warnings", url]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
-    if r.returncode != 0:
+    ok = False
+    last_err = ""
+    for args in ytdlp_attempts(url):
+        cmd = args + ["-f", fmt, "-o", out, url]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if r.returncode == 0:
+            ok = True
+            break
         err = (r.stderr or r.stdout or "خطا در دانلود").strip()
-        return "دانلود نشد: " + (err.splitlines()[-1][:300] if err else ""), 502
+        last_err = err.splitlines()[-1][:300] if err else ""
+    if not ok:
+        if is_youtube(url):
+            return "دانلود نشد: یوتیوب این سرور را ربات تشخیص داده و فعلاً از اینجا باز نمی‌شود.", 502
+        return "دانلود نشد: " + last_err, 502
     # فایل ساخته‌شده را پیدا کن
     made = [f for f in os.listdir(TMP) if f.startswith(title + ".")]
     if not made:
