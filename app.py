@@ -52,6 +52,10 @@ INDEX_HTML = '''<!DOCTYPE html>
   p.sub { text-align: right; color: #5b6156; margin: 0 0 24px; font-size: 14px; }
   .box { display: flex; gap: 8px; flex-wrap: wrap; }
   input { flex: 1; min-width: 200px; padding: 12px; border-radius: 10px; border: 1px solid #d5d8cc; background: #ffffff; color: #0e0f11; font-size: 15px; direction: ltr; }
+  .inputwrap { position: relative; flex: 1; min-width: 200px; }
+  .inputwrap input { width: 100%; padding-left: 36px; }
+  .inputwrap .clear { position: absolute; top: 50%; left: 8px; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; border: none; background: transparent; color: #5b6156; font-size: 18px; line-height: 1; }
+  body.dark .inputwrap .clear { color: #94a3b8; }
   button { padding: 12px 20px; border: 1px solid #d8d8cf; border-radius: 10px; background: #85CED1; color: #0e0f11; font-weight: bold; font-size: 15px; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   button.ghost { background: #ffffff; }
@@ -96,7 +100,7 @@ INDEX_HTML = '''<!DOCTYPE html>
   <div class="top"><h1>دانلودر ویدیو</h1><button class="ghost" id="themeBtn" onclick="toggleTheme()">حالت تیره</button></div>
   <p class="sub">لینک هر صفحه‌ای که ویدیو، فیلم یا عکس داره رو بذار؛ از یوتیوب و اینستاگرام تا هر سایت دیگه‌ای</p>
   <div class="box">
-    <input id="url" type="url" placeholder="https://...">
+    <div class="inputwrap"><input id="url" type="url" placeholder="https://..." oninput="toggleClear()"><button class="clear" id="clearBtn" onclick="clearUrl()" title="پاک کردن" style="display:none">×</button></div>
     <button id="go" onclick="resolve()">دریافت لینک دانلود</button>
     <button class="ghost" onclick="pasteLink()">چسباندن از حافظه موقت</button>
   </div>
@@ -157,11 +161,14 @@ function toggleTheme() {
   try { localStorage.setItem('dl-theme', dark ? 'dark' : 'light'); } catch (e) {}
 }
 function closeCard() { document.getElementById('result').innerHTML = ''; }
+function toggleClear() { document.getElementById('clearBtn').style.display = document.getElementById('url').value ? '' : 'none'; }
+function clearUrl() { document.getElementById('url').value = ''; toggleClear(); document.getElementById('url').focus(); }
+toggleClear();
 async function pasteLink() {
   const msg = document.getElementById('msg');
   try {
     const t = await navigator.clipboard.readText();
-    if (t) { document.getElementById('url').value = t.trim(); msg.textContent = ''; }
+    if (t) { document.getElementById('url').value = t.trim(); msg.textContent = ''; toggleClear(); }
     else { msg.textContent = 'حافظه موقت خالی است'; }
   } catch (e) { msg.textContent = 'دسترسی به حافظه موقت ممکن نیست؛ لینک را دستی بچسبانید'; }
 }
