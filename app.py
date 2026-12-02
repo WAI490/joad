@@ -411,13 +411,16 @@ def resolve():
         return jsonify({"ok": False, "error": str(e)}), 200
 
 
-def proxy_file(target):
+def proxy_file(target, referer=None):
     """فایل مستقیم را از سرور می‌گیرد و به‌صورت دانلود به کاربر می‌دهد."""
     base = target.split("?", 1)[0]
     stem = safe_name(os.path.basename(base).rsplit(".", 1)[0] if "." in os.path.basename(base) else "file")
     ext = base.rsplit(".", 1)[-1].lower() if "." in os.path.basename(base) else "bin"
     path = os.path.join(TMP, f"{stem}.{ext}")
-    req = urllib.request.Request(target, headers=UA)
+    headers = dict(UA)
+    if referer:
+        headers["Referer"] = referer
+    req = urllib.request.Request(target, headers=headers)
     with urllib.request.urlopen(req, timeout=300) as r:
         ct = r.headers.get("Content-Type", "")
         if ct.startswith("text/html"):
@@ -439,14 +442,14 @@ def download():
         if not is_direct_media(target):
             return "فایل مستقیم نیست", 400
         try:
-            return proxy_file(target)
+            return proxy_file(target, referer=url)
         except Exception as e:
             # لینک مستقیم (مثلاً امضادار) منقضی شده باشد: صفحه را دوباره بخوان و لینک تازه بگیر
             try:
                 _, fresh = scrape_page_media(url)
                 videos = [f for f in fresh if f["label"] == "ویدیو از صفحه" and is_direct_media(f["direct_url"]) and f["direct_url"] != target]
                 if videos:
-                    return proxy_file(videos[0]["direct_url"])
+                    return proxy_file(videos[0]["direct_url"], referer=url)
             except Exception:
                 pass
             return "دانلود نشد: " + str(e)[:200], 502
