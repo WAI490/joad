@@ -76,6 +76,8 @@ INDEX_HTML = '''<!DOCTYPE html>
   .hist h3 { font-size: 15px; color: #5b6156; }
   .hist-item { display: flex; justify-content: space-between; background: #ffffff; border: 1px solid #d5d8cc; border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; color: #3f443b; }
   .hist-item button { background: none; border: 0; color: #b91c1c; padding: 0 6px; font-size: 13px; cursor: pointer; }
+  .srv { margin-top: 28px; font-size: 12px; color: #5b6156; text-align: center; }
+  body.dark .srv { color: #94a3b8; }
   .top { display: flex; justify-content: space-between; align-items: center; }
   .top button { padding: 8px 12px; font-size: 13px; }
   .card { position: relative; }
@@ -131,6 +133,7 @@ INDEX_HTML = '''<!DOCTYPE html>
     <h3>تاریخچه</h3>
     <div id="hist"></div>
   </div>
+  <div class="srv" id="srvinfo" style="display:none"></div>
 </div>
 <script>
 window.addEventListener('error', function(e) { var m = document.getElementById('msg'); if (m) m.textContent = 'خطای صفحه: ' + (e.message || 'نامشخص'); });
@@ -148,6 +151,13 @@ function renderHist() {
   ).join('') || '<div style="color:#5b6156;font-size:13px">هنوز لینکی وارد نکرده‌اید...</div>';
 }
 renderHist();
+fetch('/api/ip').then(r => r.json()).then(d => {
+  if (d.ip) {
+    const el = document.getElementById('srvinfo');
+    el.style.display = '';
+    el.textContent = 'آی‌پی سرور: ' + d.ip + (d.country ? ' (' + d.country + (d.region ? '، ' + d.region : '') + ')' : '');
+  }
+}).catch(() => {});
 function applyTheme(dark) {
   document.body.classList.toggle('dark', !!dark);
   document.getElementById('themeBtn').textContent = dark ? 'حالت روشن' : 'حالت تیره';
@@ -366,6 +376,28 @@ def scrape_page_media(url):
 @app.route("/")
 def index():
     return INDEX_HTML
+
+
+@app.route("/api/ip")
+def server_ip():
+    """آی‌پی خروجی و کشور سرور — برای اینکه معلوم شود سرور از کدام کشور دیده می‌شود."""
+    info = {"ip": None, "country": None, "region": None, "city": None, "isp": None}
+    try:
+        req = urllib.request.Request("https://api.ipify.org?format=json", headers=UA)
+        with urllib.request.urlopen(req, timeout=10) as r:
+            info["ip"] = json.loads(r.read().decode("utf-8", "ignore")).get("ip")
+    except Exception:
+        pass
+    if info["ip"]:
+        try:
+            req = urllib.request.Request(f"http://ip-api.com/json/{info['ip']}?fields=status,country,regionName,city,isp,query", headers=UA)
+            with urllib.request.urlopen(req, timeout=10) as r:
+                g = json.loads(r.read().decode("utf-8", "ignore"))
+                if g.get("status") == "success":
+                    info.update({"country": g.get("country"), "region": g.get("regionName"), "city": g.get("city"), "isp": g.get("isp")})
+        except Exception:
+            pass
+    return jsonify(info)
 
 
 @app.route("/api/resolve", methods=["POST"])
