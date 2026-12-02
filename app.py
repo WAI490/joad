@@ -69,15 +69,18 @@ INDEX_HTML = '''<!DOCTYPE html>
   </div>
 </div>
 <script>
-const hist = JSON.parse(localStorage.getItem('dl-hist') || '[]');
+window.addEventListener('error', function(e) { var m = document.getElementById('msg'); if (m) m.textContent = 'خطای صفحه: ' + (e.message || 'نامشخص'); });
+let hist = [];
+try { hist = JSON.parse(localStorage.getItem('dl-hist') || '[]') || []; } catch (e) { hist = []; }
 function saveHist(title, url) {
   hist.unshift({ title, url, at: new Date().toLocaleString('fa-IR') });
-  localStorage.setItem('dl-hist', JSON.stringify(hist.slice(0, 20)));
+  try { localStorage.setItem('dl-hist', JSON.stringify(hist.slice(0, 20))); } catch (e) {}
   renderHist();
 }
+function delHist(i) { hist.splice(i, 1); try { localStorage.setItem('dl-hist', JSON.stringify(hist)); } catch (e) {} renderHist(); }
 function renderHist() {
   document.getElementById('hist').innerHTML = hist.map((h, i) =>
-    '<div class="hist-item"><span>' + h.title + '</span><span>' + h.at + ' <button onclick="hist.splice(' + i + ',1);localStorage.setItem(\'dl-hist\',JSON.stringify(hist));renderHist()">حذف</button></span></div>'
+    '<div class="hist-item"><span>' + h.title + '</span><span>' + h.at + ' <button onclick="delHist(' + i + ')">حذف</button></span></div>'
   ).join('') || '<div style="color:#64748b;font-size:13px">هنوز چیزی دانلود نکرده‌اید</div>';
 }
 renderHist();
