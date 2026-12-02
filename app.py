@@ -38,7 +38,7 @@ INDEX_HTML = '''<!DOCTYPE html>
   p.sub { text-align: right; color: #5b6156; margin: 0 0 24px; font-size: 14px; }
   .box { display: flex; gap: 8px; flex-wrap: wrap; }
   input { flex: 1; min-width: 200px; padding: 12px; border-radius: 10px; border: 1px solid #d5d8cc; background: #ffffff; color: #0e0f11; font-size: 15px; direction: ltr; }
-  button { padding: 12px 20px; border: 1px solid #d8d8cf; border-radius: 10px; background: #F2F2ED; color: #0e0f11; font-weight: bold; font-size: 15px; cursor: pointer; }
+  button { padding: 12px 20px; border: 1px solid #d8d8cf; border-radius: 10px; background: #85CED1; color: #0e0f11; font-weight: bold; font-size: 15px; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   button.ghost { background: #ffffff; }
   .msg { margin-top: 14px; color: #b91c1c; font-size: 14px; min-height: 20px; }
@@ -47,7 +47,7 @@ INDEX_HTML = '''<!DOCTYPE html>
   .card h2 { font-size: 16px; margin: 10px 0; }
   .fmt { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #eef0e9; }
   .fmt span { font-size: 14px; }
-  .fmt a { background: #F2F2ED; color: #0e0f11; border: 1px solid #d8d8cf; text-decoration: none; font-weight: bold; padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+  .fmt a { background: #85CED1; color: #0e0f11; border: 1px solid #d8d8cf; text-decoration: none; font-weight: bold; padding: 8px 14px; border-radius: 8px; font-size: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
   .chip { background: #ffffff; border: 1px solid #d5d8cc; border-radius: 999px; padding: 6px 12px; font-size: 13px; color: #3f443b; }
   .how { background: #ffffff; border: 1px solid #d5d8cc; border-radius: 12px; padding: 14px; margin-top: 18px; }
