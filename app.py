@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""JOAD (Jack of All Downloads) — بک‌اند ساده با yt-dlp.
+
+اجرا:  pip install -r requirements.txt
+       python app.py
+بعد مرورگر را باز کن: http://localhost:5000
+"""
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unicodedata
+import urllib.request
+from urllib.parse import urljoin
+
+from flask import Flask, jsonify, request, send_file
+
+app = Flask(__name__)
+
+TMP = os.path.join(tempfile.gettempdir(), "video-downloader")
+os.makedirs(TMP, exist_ok=True)
+
+INDEX_HTML = '''<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JOAD</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Tahoma, sans-serif; background: #0f172a; color: #f1f5f9; min-height: 100vh; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 32px 16px; }
+  h1 { text-align: center; font-size: 26px; margin: 8px 0 4px; }
+  p.sub { text-align: center; color: #94a3b8; margin: 0 0 24px; font-size: 14px; }
+  .box { display: flex; gap: 8px; }
+  input { flex: 1; padding: 12px; border-radius: 10px; border: 1px solid #334155; background: #1e293b; color: #f1f5f9; font-size: 15px; direction: ltr; }
+  button { padding: 12px 20px; border: 0; border-radius: 10px; background: #22c55e; color: #052e16; font-weight: bold; font-size: 15px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .msg { margin-top: 14px; color: #fca5a5; font-size: 14px; min-height: 20px; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; margin-top: 14px; }
+  .card img { width: 100%; border-radius: 8px; display: block; }
+  .card h2 { font-size: 16px; margin: 10px 0; }
+  .fmt { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #334155; }
+  .fmt span { font-size: 14px; }
+  .fmt a { background: #22c55e; color: #052e16; text-decoration: none; font-weight: bold; padding: 8px 14px; border-radius: 8px; font-size: 14px; }
+  .hist { margin-top: 28px; }
+  .hist h3 { font-size: 15px; color: #94a3b8; }
+  .hist-item { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid #1e293b; font-size: 13px; color: #cbd5e1; }
+  .hist-item button { background: none; color: #f87171; padding: 0 6px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>JOAD</h1>
+  <p class="sub">Jack of All Downloads — لینک هر صفحه‌ای که ویدیو، فیلم یا عکس داره رو بذار؛ از یوتیوب و اینستاگرام تا هر سایت دیگه‌ای</p>
+  <div class="box">
+    <input id="url" type="url" placeholder="https://...">
+    <button id="go" onclick="resolve()">دانلود</button>
+  </div>
+  <div class="msg" id="msg"></div>
+  <div id="result"></div>
+  <div class="hist">
+    <h3>تاریخچه</h3>
+    <div id="hist"></div>
+  </div>
+</div>
+<script>
+const hist = JSON.parse(localStorage.getItem('dl-hist') || '[]');
+function saveHist(title, url) {
+  hist.unshift({ title, url, at: new Date().toLocaleString('fa-IR') });
+  localStorage.setItem('dl-hist', JSON.stringify(hist.slice(0, 20)));
+  renderHist();
+}
+function renderHist() {
+  document.getElementById('hist').innerHTML = hist.map((h, i) =>
+    '<div class="hist-item"><span>' + h.title + '</span><span>' + h.at + ' <button onclick="hist.splice(' + i + ',1);localStorage.setItem(\'dl-hist\',JSON.stringify(hist));renderHist()">حذف</button></span></div>'
+  ).join('') || '<div style="color:#64748b;font-size:13px">هنوز چیزی دانلود نکرده‌اید</div>';
+}
+renderHist();
+async function resolve() {
+  const url = document.getElementById('url').value.trim();
+  const msg = document.getElementById('msg');
+  const result = document.getElementById('result');
+  if (!url) { msg.textContent = 'اول لینک را وارد کنید'; return; }
+  msg.textContent = 'در حال بررسی لینک…';
+  result.innerHTML = '';
+  document.getElementById('go').disabled = true;
+  try {
+    const r = await fetch('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+    const d = await r.json();
+    if (!d.ok) { msg.textContent = 'نشد: ' + d.error; return; }
+    msg.textContent = '';
+    saveHist(d.title, url);
+    const fmts = (d.formats || []).map(f => {
+      const dl = f.format_id === 'direct'
+        ? ('/api/download?url=' + encodeURIComponent(url) + '&format_id=direct&file=' + encodeURIComponent(f.direct_url) + '&title=' + encodeURIComponent(d.title))
+        : ('/api/download?url=' + encodeURIComponent(url) + '&format_id=' + encodeURIComponent(f.format_id) + '&title=' + encodeURIComponent(d.title));
+      const size = f.filesize ? ' — ' + (f.filesize / 1048576).toFixed(1) + ' مگابایت' : '';
+      return '<div class="fmt"><span>' + f.label + size + '</span><a href="' + dl + '" download>دانلود</a></div>';
+    }).join('');
+    result.innerHTML = '<div class="card">' + (d.thumbnail ? '<img src="' + d.thumbnail + '" onerror="this.remove()">' : '') + '<h2>' + d.title + '</h2>' + (fmts || '<p>فرمتی پیدا نشد</p>') + '</div>';
+  } catch (e) {
+    msg.textContent = 'خطا در ارتباط با سرور';
+  } finally {
+    document.getElementById('go').disabled = false;
+  }
+}
+document.getElementById('url').addEventListener('keydown', e => { if (e.key === 'Enter') resolve(); });
+</script>
+</body>
+</html>'''
+
+DIRECT_EXTS = (".mp4", ".webm", ".mkv", ".mov", ".mp3", ".m4a", ".ogg", ".wav",
+               ".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp")
+MAX_FORMATS = 8
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"}
+
+
+def safe_name(text, fallback="video"):
+    text = unicodedata.normalize("NFKD", text or fallback)
+    text = "".join(c for c in text if c.isalnum() or c in (" ", "-", "_", "."))
+    return (text.strip() or fallback)[:80]
+
+
+def is_direct_media(url):
+    return url.split("?", 1)[0].lower().endswith(DIRECT_EXTS)
+
+
+def run_ytdlp_json(url):
+    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--dump-single-json", "--no-warnings", url]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "خطا در yt-dlp").strip()
+        last = err.splitlines()[-1][:300] if err else "خطا در yt-dlp"
+        raise RuntimeError(last)
+    return json.loads(r.stdout)
+
+
+def pick_formats(info):
+    """بهترین فرمت‌ها: اول ترکیب صدا+تصویر، بعد فقط تصویر."""
+    out, seen = [], set()
+    for f in info.get("formats") or []:
+        if not f.get("url") or f.get("ext") not in ("mp4", "webm", "mkv", "m4a"):
+            continue
+        key = (f.get("format_id"), f.get("height"))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f)
+    combined = [f for f in out if f.get("vcodec") != "none" and f.get("acodec") != "none"]
+    video_only = [f for f in out if f.get("vcodec") != "none" and f.get("acodec") == "none"]
+    combined.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or 0), reverse=True)
+    video_only.sort(key=lambda f: (f.get("height") or 0, f.get("filesize") or 0), reverse=True)
+    chosen = (combined + video_only)[:MAX_FORMATS]
+    return [
+        {
+            "format_id": f.get("format_id"),
+            "ext": f.get("ext"),
+            "label": f.get("format_note")
+            or (f"{f.get('height')}p" if f.get("height") else f.get("ext")),
+            "height": f.get("height"),
+            "filesize": f.get("filesize") or f.get("filesize_approx"),
+            "direct_url": f.get("url"),
+        }
+        for f in chosen
+    ]
+
+
+def scrape_page_media(url):
+    """Fallback برای سایت‌هایی که yt-dlp نمی‌شناسد: لینک مستقیم ویدیو و عکس را از خود صفحه درمی‌آورد."""
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        if "text/html" not in resp.headers.get("Content-Type", ""):
+            return "", []
+        page = resp.read(2000000).decode("utf-8", "ignore")
+    title_m = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
+    title = html.unescape(title_m.group(1)).strip() if title_m else ""
+    found = []
+
+    def add(u, label):
+        if not u:
+            return
+        u = html.unescape(u).strip()
+        if u.startswith("//"):
+            u = "https:" + u
+        u = urljoin(url, u)
+        if not u.startswith(("http://", "https://")):
+            return
+        if any(f["direct_url"] == u for f in found):
+            return
+        ext = u.split("?", 1)[0].rsplit(".", 1)[-1].lower() if "." in u.split("?", 1)[0].rsplit("/", 1)[-1] else ""
+        found.append({"format_id": "direct", "ext": ext, "label": label,
+                      "height": None, "filesize": None, "direct_url": u})
+
+    for pat in (r'<meta[^>]+(?:property|name)=["\'](?:og:video(?::secure_url)?|og:video:url|twitter:player:stream)["\'][^>]+content=["\']([^"\']+)["\']',
+                r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:video(?::secure_url)?|og:video:url|twitter:player:stream)["\']'):
+        for m in re.finditer(pat, page, re.I):
+            add(m.group(1), "ویدیو از صفحه")
+    for m in re.finditer(r'<(?:video|source)[^>]+src=["\']([^"\']+)["\']', page, re.I):
+        add(m.group(1), "ویدیو از صفحه")
+    for pat in (r'<meta[^>]+(?:property|name)=["\'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["\'][^>]+content=["\']([^"\']+)["\']',
+                r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["\']'):
+        for m in re.finditer(pat, page, re.I):
+            add(m.group(1), "عکس از صفحه")
+    return title, found[:12]
+
+
+@app.route("/")
+def index():
+    return INDEX_HTML
+
+
+@app.route("/api/resolve", methods=["POST"])
+def resolve():
+    data = request.get_json(force=True, silent=True) or {}
+    url = (data.get("url") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return jsonify({"ok": False, "error": "لینک معتبر نیست"}), 400
+    try:
+        if is_direct_media(url):
+            name = safe_name(os.path.basename(url.split("?", 1)[0]).rsplit(".", 1)[0])
+            return jsonify({
+                "ok": True,
+                "title": name,
+                "formats": [{
+                    "format_id": "direct", "ext": url.split("?", 1)[0].rsplit(".", 1)[-1],
+                    "label": "فایل مستقیم", "height": None,
+                    "filesize": None, "direct_url": url,
+                }],
+            })
+        try:
+            info = run_ytdlp_json(url)
+            formats = pick_formats(info)
+            if formats:
+                return jsonify({
+                    "ok": True,
+                    "title": info.get("title") or "ویدیو",
+                    "thumbnail": info.get("thumbnail"),
+                    "duration": info.get("duration"),
+                    "formats": formats,
+                })
+        except Exception:
+            pass
+        # سایت‌هایی که yt-dlp نمی‌شناسد: مستقیم از خود صفحه لینک دربیاور
+        page_title, scraped = scrape_page_media(url)
+        if scraped:
+            thumb = next((f["direct_url"] for f in scraped if f["label"] == "عکس از صفحه"), None)
+            return jsonify({
+                "ok": True,
+                "title": page_title or "محتوا",
+                "thumbnail": thumb,
+                "formats": scraped,
+            })
+        return jsonify({"ok": False, "error": "از این صفحه چیزی پیدا نشد — شاید نیاز به ورود داره یا محتوا محافظت‌شده‌ست"}), 200
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 200
+
+
+def proxy_file(target):
+    """فایل مستقیم را از سرور می‌گیرد و به‌صورت دانلود به کاربر می‌دهد."""
+    base = target.split("?", 1)[0]
+    stem = safe_name(os.path.basename(base).rsplit(".", 1)[0] if "." in os.path.basename(base) else "file")
+    ext = base.rsplit(".", 1)[-1].lower() if "." in os.path.basename(base) else "bin"
+    path = os.path.join(TMP, f"{stem}.{ext}")
+    req = urllib.request.Request(target, headers=UA)
+    with urllib.request.urlopen(req, timeout=300) as r, open(path, "wb") as f:
+        shutil.copyfileobj(r, f, length=1024 * 256)
+    return send_file(path, as_attachment=True, download_name=os.path.basename(path))
+
+
+@app.route("/api/download")
+def download():
+    url = (request.args.get("url") or "").strip()
+    fmt = (request.args.get("format_id") or "best").strip()
+    file_url = (request.args.get("file") or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return "لینک معتبر نیست", 400
+    if fmt == "direct":
+        target = file_url if file_url.startswith(("http://", "https://")) else url
+        if not is_direct_media(target):
+            return "فایل مستقیم نیست", 400
+        try:
+            return proxy_file(target)
+        except Exception as e:
+            return "دانلود نشد: " + str(e)[:200], 502
+    if is_direct_media(url):
+        try:
+            return proxy_file(url)
+        except Exception as e:
+            return "دانلود نشد: " + str(e)[:200], 502
+    title = safe_name(request.args.get("title") or "video")
+    out = os.path.join(TMP, f"{title}.%(ext)s")
+    cmd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "-f", fmt, "-o", out, "--no-warnings", url]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or "خطا در دانلود").strip()
+        return "دانلود نشد: " + (err.splitlines()[-1][:300] if err else ""), 502
+    # فایل ساخته‌شده را پیدا کن
+    made = [f for f in os.listdir(TMP) if f.startswith(title + ".")]
+    if not made:
+        return "فایل ساخته نشد", 502
+    path = os.path.join(TMP, sorted(made)[-1])
+    return send_file(path, as_attachment=True, download_name=os.path.basename(path))
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)

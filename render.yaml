@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: joad
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
