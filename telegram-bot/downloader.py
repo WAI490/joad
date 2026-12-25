@@ -230,7 +230,36 @@ def download(cfg, url: str, quality: str, out_dir: Path) -> Path:
         if not candidates:
             raise RuntimeError("download produced no file")
         path = candidates[0]
+    if quality == "mp3":
+        _square_cover(path)
     return path
+
+
+def _square_cover(path: Path) -> None:
+    """Crop an embedded 16:9 YouTube thumbnail to the square album cover.
+
+    YouTube Music art videos put the square cover in the middle with solid
+    bars on the sides; center-cropping recovers the original cover.
+    """
+    probe = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-select_streams", "v",
+         "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, timeout=30)
+    dims = probe.stdout.strip().split(",")
+    if len(dims) != 2 or dims[0] == dims[1]:
+        return
+    tmp = path.with_suffix(".tmp.mp3")
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(path),
+         "-map", "0:a", "-map", "0:v", "-c:a", "copy",
+         "-vf", "crop=min(iw\\,ih):min(iw\\,ih)", "-c:v", "mjpeg",
+         "-disposition:v", "attached_pic", "-map_metadata", "0",
+         "-id3v2_version", "3", str(tmp)],
+        capture_output=True, text=True, timeout=120)
+    if result.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+        tmp.replace(path)
+    else:
+        tmp.unlink(missing_ok=True)
 
 
 def download_photos(cfg, url: str, out_dir: Path, limit: int = 10) -> list:
