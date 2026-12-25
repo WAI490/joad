@@ -1,0 +1,249 @@
+"""Media probing and downloading with yt-dlp, gallery-dl as photo fallback."""
+import ipaddress
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+URL_RE = re.compile(r"https?://[^\s<>\"']+")
+
+PLATFORMS = [
+    ("youtube", ("youtube.com", "youtu.be", "youtube-nocookie.com")),
+    ("instagram", ("instagram.com", "instagr.am")),
+    ("tiktok", ("tiktok.com",)),
+    ("pinterest", ("pinterest.", "pin.it")),
+    ("snapchat", ("snapchat.com",)),
+    ("likee", ("likee.video", "l.likee.video")),
+    ("vk", ("vk.com", "vkvideo.ru")),
+    ("facebook", ("facebook.com", "fb.watch")),
+    ("threads", ("threads.net", "threads.com")),
+    ("reddit", ("reddit.com", "redd.it")),
+    ("x", ("twitter.com", "x.com")),
+]
+
+TRACKING_PARAMS = {"igsh", "igshid", "si", "feature", "utm_source", "utm_medium",
+                   "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid"}
+
+
+@dataclass
+class Format:
+    quality: str          # "360", "720", "1080", "mp3"
+    label: str            # "360p"
+    size_mb: float | None = None
+
+
+@dataclass
+class MediaInfo:
+    url: str
+    platform: str
+    title: str
+    uploader: str = ""
+    uploader_id: str = ""
+    duration: int | None = None
+    thumbnail: str = ""
+    view_count: int | None = None
+    like_count: int | None = None
+    comment_count: int | None = None
+    upload_date: str = ""
+    categories: list = field(default_factory=list)
+    description: str = ""
+    formats: list = field(default_factory=list)
+    is_photo: bool = False
+
+
+def extract_url(text: str) -> str | None:
+    m = URL_RE.search(text or "")
+    return m.group(0).rstrip(").,") if m else None
+
+
+def detect_platform(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower()
+    for name, domains in PLATFORMS:
+        if any(host == d or host.endswith("." + d) or d in host for d in domains):
+            return name
+    return "web"
+
+
+def is_safe_url(url: str) -> bool:
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname:
+        return False
+    host = p.hostname.lower()
+    if host in ("localhost",) or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_global
+    except ValueError:
+        return True
+
+
+def normalize_url(url: str) -> str:
+    p = urlparse(url.strip())
+    query = [(k, v) for k, v in parse_qsl(p.query) if k not in TRACKING_PARAMS]
+    return urlunparse((p.scheme, p.netloc.lower(), p.path.rstrip("/") or "/", "", urlencode(query), ""))
+
+
+def _ydl_opts(cfg, **extra):
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "socket_timeout": 20,
+        "retries": 2,
+        "extractor_retries": 1,
+    }
+    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
+        opts["cookiefile"] = cfg.cookies_file
+    if cfg.proxy:
+        opts["proxy"] = cfg.proxy
+    if cfg.no_check_certificates:
+        opts["nocheckcertificate"] = True
+    opts.update(extra)
+    return opts
+
+
+def _available_formats(info: dict, max_mb: int) -> list:
+    heights = {}
+    for f in info.get("formats") or []:
+        h = f.get("height")
+        if not h or f.get("vcodec") in (None, "none"):
+            continue
+        size = f.get("filesize") or f.get("filesize_approx")
+        # video-only formats need audio merged on top; add a rough audio share
+        if f.get("acodec") in (None, "none") and size:
+            size = int(size * 1.12)
+        if h not in heights or (size and (heights[h] is None or size < heights[h])):
+            heights[h] = size
+    formats = []
+    for h in sorted(heights):
+        if h < 144:
+            continue
+        size_mb = round(heights[h] / 1024 / 1024, 1) if heights[h] else None
+        if size_mb and size_mb > max_mb:
+            continue
+        formats.append(Format(quality=str(h), label=f"{h}p", size_mb=size_mb))
+    # Keep a short menu like the reference bot: at most 4 video qualities.
+    if len(formats) > 4:
+        keep = {formats[0].quality, formats[-1].quality}
+        for target in ("360", "720"):
+            near = min(formats, key=lambda f: abs(int(f.quality) - int(target)))
+            keep.add(near.quality)
+        formats = [f for f in formats if f.quality in keep]
+    if not formats:
+        formats.append(Format(quality="best", label="ویدیو"))
+    formats.append(Format(quality="mp3", label="MP3"))
+    return formats
+
+
+def _extract(cfg, url: str, download: bool, **extra):
+    """extract_info with a YouTube attempt chain.
+
+    YouTube bot-checks datacenter IPs per player client; android_vr often
+    passes where the default web client is blocked (verified 2026-12-25).
+    """
+    import yt_dlp
+
+    attempts = [{}]
+    if detect_platform(url) == "youtube" or url.startswith("ytsearch"):
+        attempts = [
+            {"extractor_args": {"youtube": {"player_client": ["android_vr"]}}},
+            {},
+            {"extractor_args": {"youtube": {"player_client": ["web_embedded", "tv"]}}},
+        ]
+    last_error = None
+    for attempt in attempts:
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts(cfg, **{**extra, **attempt})) as ydl:
+                info = ydl.extract_info(url, download=download)
+                if download:
+                    return info, ydl.prepare_filename(info)
+                return info, None
+        except Exception as e:  # try the next player client
+            last_error = e
+    raise last_error
+
+
+def probe(cfg, url: str) -> MediaInfo:
+    info, _ = _extract(cfg, url, download=False, skip_download=True)
+    if info.get("_type") == "playlist" and info.get("entries"):
+        info = next((e for e in info["entries"] if e), info)
+    upload = info.get("upload_date") or ""
+    if len(upload) == 8:
+        upload = f"{upload[:4]}-{upload[4:6]}-{upload[6:]}"
+    return MediaInfo(
+        url=url,
+        platform=detect_platform(url),
+        title=info.get("title") or "بدون عنوان",
+        uploader=info.get("uploader") or info.get("channel") or "",
+        uploader_id=info.get("uploader_id") or "",
+        duration=info.get("duration"),
+        thumbnail=info.get("thumbnail") or "",
+        view_count=info.get("view_count"),
+        like_count=info.get("like_count"),
+        comment_count=info.get("comment_count"),
+        upload_date=upload,
+        categories=info.get("categories") or [],
+        description=(info.get("description") or "")[:3500],
+        formats=_available_formats(info, cfg.max_file_mb),
+    )
+
+
+def download(cfg, url: str, quality: str, out_dir: Path) -> Path:
+    import yt_dlp
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if quality == "mp3":
+        fmt = "bestaudio/best"
+        # Embed title/artist/album/date and the cover inside the file itself,
+        # so they survive Telegram renaming the downloaded file.
+        post = [{"key": "FFmpegExtractAudio", "preferredcodec": "mp3",
+                 "preferredquality": "192"},
+                {"key": "FFmpegMetadata"},
+                {"key": "EmbedThumbnail", "already_have_thumbnail": False}]
+    elif quality == "best":
+        fmt = "best[ext=mp4]/best"
+        post = [{"key": "FFmpegVideoConvertor", "preferedformat": "mp4"}]
+    else:
+        h = int(quality)
+        fmt = (f"bestvideo[height<={h}][ext=mp4]+bestaudio[ext=m4a]"
+               f"/best[height<={h}][ext=mp4]/best[height<={h}]/best")
+        post = [{"key": "FFmpegVideoConvertor", "preferedformat": "mp4"}]
+    info, filename = _extract(
+        cfg, url, download=True,
+        format=fmt,
+        writethumbnail=(quality == "mp3"),
+        outtmpl=str(out_dir / "%(title).80s.%(ext)s"),
+        merge_output_format="mp4",
+        postprocessors=post,
+        max_filesize=cfg.max_file_mb * 1024 * 1024,
+    )
+    path = Path(filename)
+    if quality == "mp3":
+        path = path.with_suffix(".mp3")
+    elif path.suffix.lower() != ".mp4" and path.with_suffix(".mp4").is_file():
+        path = path.with_suffix(".mp4")
+    if not path.is_file():
+        candidates = sorted(out_dir.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
+        if not candidates:
+            raise RuntimeError("download produced no file")
+        path = candidates[0]
+    return path
+
+
+def download_photos(cfg, url: str, out_dir: Path, limit: int = 10) -> list:
+    """gallery-dl fallback for Instagram/Pinterest photo posts and carousels."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "gallery_dl", "--dest", str(out_dir),
+           "--range", f"1-{limit}", "--quiet"]
+    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
+        cmd += ["--cookies", cfg.cookies_file]
+    if cfg.proxy:
+        cmd += ["--proxy", cfg.proxy]
+    cmd.append(url)
+    subprocess.run(cmd, timeout=180, check=True, capture_output=True, text=True)
+    files = [p for p in out_dir.rglob("*") if p.is_file()
+             and p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp", ".mp4")]
+    return sorted(files)[:limit]
