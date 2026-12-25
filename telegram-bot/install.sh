@@ -13,6 +13,16 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 mkdir -p data/downloads
 
+# bgutil POT provider (YouTube PO tokens) + yt-dlp plugin
+if [ ! -x vendor/bgutil-pot ]; then
+  mkdir -p vendor/yt-dlp-plugins/bgutil
+  curl -fsSL -o vendor/bgutil-pot https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-pot-linux-x86_64
+  chmod +x vendor/bgutil-pot
+  curl -fsSL -o /tmp/pot-plugin.zip https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-ytdlp-pot-provider-rs.zip
+  unzip -o -q /tmp/pot-plugin.zip -d vendor/yt-dlp-plugins/bgutil
+  rm /tmp/pot-plugin.zip
+fi
+
 if [ ! -f .env ]; then
   read -rsp "BotFather token: " TOKEN; echo
   read -rp "Admin Telegram numeric id (optional, Enter to skip): " ADMIN_ID

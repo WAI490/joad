@@ -101,6 +101,10 @@ def _ydl_opts(cfg, **extra):
         opts["proxy"] = cfg.proxy
     if cfg.no_check_certificates:
         opts["nocheckcertificate"] = True
+    plugin_dir = Path(__file__).parent / "vendor" / "yt-dlp-plugins"
+    if plugin_dir.is_dir():
+        # bgutil POT provider: YouTube 403s some android_vr formats without it.
+        opts["plugin_dirs"] = [str(plugin_dir)]
     opts.update(extra)
     return opts
 
@@ -124,6 +128,12 @@ def _available_formats(info: dict, max_mb: int) -> list:
         size_mb = round(heights[h] / 1024 / 1024, 1) if heights[h] else None
         if size_mb and size_mb > max_mb:
             continue
+        formats.append(Format(quality=str(h), label=f"{h}p", size_mb=size_mb))
+    if not formats and heights:
+        # Every quality is over the Telegram cap (long video): offer the
+        # smallest one anyway; download() compresses it to fit.
+        h = min(heights)
+        size_mb = round(heights[h] / 1024 / 1024, 1) if heights[h] else None
         formats.append(Format(quality=str(h), label=f"{h}p", size_mb=size_mb))
     # Keep a short menu like the reference bot: at most 4 video qualities.
     if len(formats) > 4:
@@ -218,7 +228,9 @@ def download(cfg, url: str, quality: str, out_dir: Path) -> Path:
         outtmpl=str(out_dir / "%(title).80s.%(ext)s"),
         merge_output_format="mp4",
         postprocessors=post,
-        max_filesize=cfg.max_file_mb * 1024 * 1024,
+        # Hard safety cap only; oversized videos are compressed to the
+        # Telegram limit afterwards instead of failing.
+        max_filesize=600 * 1024 * 1024,
     )
     path = Path(filename)
     if quality == "mp3":
@@ -232,6 +244,34 @@ def download(cfg, url: str, quality: str, out_dir: Path) -> Path:
         path = candidates[0]
     if quality == "mp3":
         _square_cover(path)
+    elif path.stat().st_size > cfg.max_file_mb * 1024 * 1024:
+        path = _compress_to_fit(cfg, path, info.get("duration"))
+    return path
+
+
+def _compress_to_fit(cfg, path: Path, duration: int | None) -> Path:
+    """Re-encode an oversized video so it fits the Telegram upload cap."""
+    if not duration:
+        probe = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+             "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=30)
+        duration = float(probe.stdout.strip() or 0) or 600
+    target_kbps = int(cfg.max_file_mb * 1024 * 8 / duration * 0.95)
+    audio_kbps = 64 if target_kbps > 200 else 48
+    video_kbps = max(80, target_kbps - audio_kbps)
+    height = 360 if video_kbps >= 400 else 240 if video_kbps >= 180 else 180
+    tmp = path.with_suffix(".fit.mp4")
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(path),
+         "-vf", f"scale=-2:{height}", "-c:v", "libx264", "-preset", "veryfast",
+         "-b:v", f"{video_kbps}k", "-maxrate", f"{video_kbps}k",
+         "-bufsize", f"{video_kbps * 2}k",
+         "-c:a", "aac", "-b:a", f"{audio_kbps}k", "-movflags", "+faststart",
+         str(tmp)], capture_output=True, text=True, timeout=1800)
+    if result.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
+        tmp.replace(path)
+    else:
+        tmp.unlink(missing_ok=True)
     return path
 
 

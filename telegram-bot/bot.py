@@ -168,6 +168,8 @@ def friendly_error(e: Exception) -> str:
     if "sign in to confirm" in text or "not a bot" in text:
         return ("❌ یوتیوب سرور رو ربات تشخیص داده. مدیر بات باید کوکی یوتیوب "
                 "(YTDLP_COOKIES_FILE) تنظیم کنه.")
+    if "drm" in text:
+        return "❌ این ویدیو قفل DRM داره و قابل دانلود نیست."
     if "login required" in text or "private" in text:
         return "❌ این محتوا خصوصیه یا نیاز به ورود داره و قابل دانلود نیست."
     if "max-filesize" in text or "file is larger" in text:
@@ -318,6 +320,13 @@ def main() -> None:
             html.escape(entry[0].description) or "توضیحی نداره.")
 
     async def run():
+        # bgutil POT sidecar: YouTube 403s some formats without a PO token.
+        pot = Path(__file__).parent / "vendor" / "bgutil-pot"
+        if pot.is_file():
+            import subprocess
+            subprocess.Popen([str(pot), "server", "--host", "127.0.0.1",
+                              "--port", "4416"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
         me = await bot.me()
         log.info("starting @%s", me.username)
         await dp.start_polling(bot)
