@@ -12,6 +12,7 @@ class Config:
     cookies_file: str = field(default_factory=lambda: os.getenv("YTDLP_COOKIES_FILE", ""))
     # Full cookies.txt contents (PaaS env var); written to disk at runtime.
     cookies_content: str = field(default_factory=lambda: os.getenv("YTDLP_COOKIES", ""))
+    cookies_b64: str = field(default_factory=lambda: os.getenv("YTDLP_COOKIES_B64", ""))
     proxy: str = field(default_factory=lambda: os.getenv("YTDLP_PROXY", ""))
     # Only behind a TLS-intercepting proxy whose CA yt-dlp cannot read.
     no_check_certificates: bool = field(

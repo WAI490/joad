@@ -91,6 +91,13 @@ def _cookies_path(cfg) -> str:
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
         return cfg.cookies_file
     content = getattr(cfg, "cookies_content", "") or ""
+    b64 = getattr(cfg, "cookies_b64", "") or ""
+    if b64.strip():
+        import base64
+        try:
+            content = base64.b64decode(b64.strip()).decode()
+        except Exception:
+            pass
     # PaaS env fields may store escapes literally (\n / \t) instead of
     # real newlines/tabs; normalise so the cookies file stays valid.
     if "\\n" in content or "\\t" in content:
