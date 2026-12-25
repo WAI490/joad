@@ -91,6 +91,11 @@ def _cookies_path(cfg) -> str:
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
         return cfg.cookies_file
     content = getattr(cfg, "cookies_content", "") or ""
+    # PaaS env fields may store escapes literally (\n / \t) instead of
+    # real newlines/tabs; normalise so the cookies file stays valid.
+    if "\\n" in content or "\\t" in content:
+        content = content.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    content = content.strip().strip('"').strip("'")
     if content.strip():
         try:
             path = Path(cfg.db_path).parent / "cookies.txt"
@@ -174,17 +179,23 @@ def _extract(cfg, url: str, download: bool, **extra):
     """
     import yt_dlp
 
-    attempts = [{}]
+    # (extra opts, use cookies?) — cookies break android_vr formats, so
+    # try it cookie-less first, then cookie clients that pass bot-checks.
+    attempts = [({}, True)]
     if detect_platform(url) == "youtube" or url.startswith("ytsearch"):
         attempts = [
-            {"extractor_args": {"youtube": {"player_client": ["android_vr"]}}},
-            {},
-            {"extractor_args": {"youtube": {"player_client": ["web_embedded", "tv"]}}},
+            ({"extractor_args": {"youtube": {"player_client": ["android_vr"]}}}, False),
+            ({"extractor_args": {"youtube": {"player_client": ["mweb"]}}}, True),
+            ({}, True),
+            ({"extractor_args": {"youtube": {"player_client": ["web_embedded", "tv"]}}}, False),
         ]
     last_error = None
-    for attempt in attempts:
+    for attempt, use_cookies in attempts:
         try:
-            with yt_dlp.YoutubeDL(_ydl_opts(cfg, **{**extra, **attempt})) as ydl:
+            opts = _ydl_opts(cfg, **{**extra, **attempt})
+            if not use_cookies:
+                opts.pop("cookiefile", None)
+            with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=download)
                 if download:
                     return info, ydl.prepare_filename(info)
