@@ -227,7 +227,29 @@ def main() -> None:
                 pot = "up"
         except OSError:
             pass
-        await message.answer(f"parts={parts}\ncookies={info}\npot={pot}")
+        warp = "off"
+        proxy = os.getenv("YTDLP_PROXY", "")
+        if proxy:
+            try:
+                import urllib.request
+                from socks import socksocket, SOCKS5
+                import socket as _s
+                _orig = _s.socket
+                class _S(socksocket):
+                    def __init__(self, *a, **k):
+                        super().__init__(*a, **k)
+                        self.set_proxy(SOCKS5, "127.0.0.1", 1080)
+                        self.settimeout(10)
+                _s.socket = _S
+                try:
+                    trace = urllib.request.urlopen("https://www.cloudflare.com/cdn-cgi/trace", timeout=10).read().decode()
+                    warp = [l for l in trace.splitlines() if l.startswith(("ip=", "warp="))]
+                    warp = " ".join(warp)
+                finally:
+                    _s.socket = _orig
+            except Exception as e:
+                warp = f"err {type(e).__name__}"
+        await message.answer(f"parts={parts}\ncookies={info}\npot={pot}\nwarp={warp}")
 
     @dp.message(F.text)
     async def handle_text(message: Message):
