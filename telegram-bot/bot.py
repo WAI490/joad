@@ -210,6 +210,25 @@ def main() -> None:
             f"👥 کاربران: {s['users']}\n📥 دانلودها: {s['downloads']}\n"
             f"🗄 کش: {s['cached']} فایل، {s['cache_hits']} ارسال فوری")
 
+
+    @dp.message(Command("diag"))
+    async def diag_cmd(message: Message):
+        import hashlib, socket
+        from downloader import _cookies_path
+        parts = [len(os.getenv(f"YTDLP_COOKIES_B64_{i}", "")) for i in range(1, 5)]
+        path = _cookies_path(cfg)
+        info = "none"
+        if path and Path(path).is_file():
+            data = Path(path).read_bytes()
+            info = f"{len(data)}B lines={data.count(bytes([10]))} sha={hashlib.sha256(data).hexdigest()[:12]}"
+        pot = "down"
+        try:
+            with socket.create_connection(("127.0.0.1", 4416), timeout=2):
+                pot = "up"
+        except OSError:
+            pass
+        await message.answer(f"parts={parts}\ncookies={info}\npot={pot}")
+
     @dp.message(F.text)
     async def handle_text(message: Message):
         text = message.text.strip()
