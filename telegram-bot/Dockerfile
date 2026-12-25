@@ -8,6 +8,8 @@ RUN mkdir -p /app/vendor/yt-dlp-plugins/bgutil \
     && curl -fsSL -o /tmp/pot-plugin.zip https://github.com/jim60105/bgutil-ytdlp-pot-provider-rs/releases/download/v0.8.1/bgutil-ytdlp-pot-provider-rs.zip \
     && unzip -o -q /tmp/pot-plugin.zip -d /app/vendor/yt-dlp-plugins/bgutil \
     && rm /tmp/pot-plugin.zip
+# Deno JS runtime: yt-dlp needs it for YouTube format extraction
+COPY --from=denoland/deno:bin-2.3.0 /deno /usr/local/bin/deno
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
