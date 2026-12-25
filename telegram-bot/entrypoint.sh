@@ -4,9 +4,9 @@
 # sees a Cloudflare IP instead of the datacenter IP.
 if [ "$WARP" = "1" ]; then
   mkdir -p data/warp && cd data/warp
-  if [ ! -f wgcf-account.toml ]; then
-    wgcf register --accept-tos >/dev/null 2>&1 || true
-  fi
+  # fresh WARP account each start = fresh egress IP
+  rm -f wgcf-account.toml wgcf-profile.conf wireproxy.conf
+  wgcf register --accept-tos >/dev/null 2>&1 || true
   if [ -f wgcf-account.toml ]; then
     wgcf generate >/dev/null 2>&1 || true
     if [ -f wgcf-profile.conf ]; then
