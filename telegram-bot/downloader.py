@@ -91,7 +91,9 @@ def _cookies_path(cfg) -> str:
     if cfg.cookies_file and Path(cfg.cookies_file).is_file():
         return cfg.cookies_file
     content = getattr(cfg, "cookies_content", "") or ""
-    b64 = getattr(cfg, "cookies_b64", "") or ""
+    import os
+    b64 = getattr(cfg, "cookies_b64", "") or "".join(
+        os.getenv(f"YTDLP_COOKIES_B64_{i}", "") for i in range(1, 9))
     if b64.strip():
         import base64
         try:
