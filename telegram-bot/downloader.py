@@ -86,6 +86,23 @@ def normalize_url(url: str) -> str:
     return urlunparse((p.scheme, p.netloc.lower(), p.path.rstrip("/") or "/", "", urlencode(query), ""))
 
 
+def _cookies_path(cfg) -> str:
+    """Resolve cookie file: explicit path, else env contents written to data/."""
+    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
+        return cfg.cookies_file
+    content = getattr(cfg, "cookies_content", "") or ""
+    if content.strip():
+        try:
+            path = Path(cfg.db_path).parent / "cookies.txt"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.is_file() or path.read_text(errors="ignore") != content:
+                path.write_text(content)
+            return str(path)
+        except OSError:
+            return ""  # cookies are optional; never block startup
+    return ""
+
+
 def _ydl_opts(cfg, **extra):
     opts = {
         "quiet": True,
@@ -95,8 +112,9 @@ def _ydl_opts(cfg, **extra):
         "retries": 2,
         "extractor_retries": 1,
     }
-    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
-        opts["cookiefile"] = cfg.cookies_file
+    cookies = _cookies_path(cfg)
+    if cookies:
+        opts["cookiefile"] = cookies
     if cfg.proxy:
         opts["proxy"] = cfg.proxy
     if cfg.no_check_certificates:
@@ -307,8 +325,9 @@ def download_photos(cfg, url: str, out_dir: Path, limit: int = 10) -> list:
     out_dir.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "gallery_dl", "--dest", str(out_dir),
            "--range", f"1-{limit}", "--quiet"]
-    if cfg.cookies_file and Path(cfg.cookies_file).is_file():
-        cmd += ["--cookies", cfg.cookies_file]
+    cookies = _cookies_path(cfg)
+    if cookies:
+        cmd += ["--cookies", cookies]
     if cfg.proxy:
         cmd += ["--proxy", cfg.proxy]
     cmd.append(url)
